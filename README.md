@@ -7,12 +7,14 @@ IEEE 研討會論文草稿 **"MusicMCP: An LLM-Driven Music Composition Assistan
 ```
 openspec/                       OpenSpec 規格
   config.yaml
-  changes/add-musicmcp-paper/
+  specs/                        正式規格（archive 後合併而來）
+    paper-manuscript/spec.md    論文內容需求（章節、工具、不捏造數據、真實引用）
+    overleaf-export/spec.md     Overleaf 打包需求
+  changes/archive/2026-11-27-add-musicmcp-paper/
     proposal.md                 為什麼、要做什麼
-    specs/paper-manuscript/     論文內容需求（章節、工具、不捏造數據、真實引用）
-    specs/overleaf-export/      Overleaf 打包需求
+    specs/                      本次變更的 delta specs
     design.md                   技術決策
-    tasks.md                    實作任務清單
+    tasks.md                    實作任務清單（13/13 完成）
 paper/
   main.tex                      論文本文（IEEEtran conference）
   refs.bib                      參考文獻
@@ -36,8 +38,8 @@ powershell -ExecutionPolicy Bypass -File scripts/build-overleaf-zip.ps1
 
 ```bash
 npm install -g @fission-ai/openspec
-openspec status --change add-musicmcp-paper   # 查看進度
-openspec validate add-musicmcp-paper --strict # 驗證規格
+openspec list --specs            # 列出正式規格
+openspec validate --specs --strict  # 驗證規格
 ```
 
 ## 注意
