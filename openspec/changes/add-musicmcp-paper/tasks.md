@@ -26,7 +26,7 @@
 ## 5. 整合驗證
 
 - [x] 5.1 執行 `openspec validate add-musicmcp-paper`，確認通過
-- [ ] 5.2 git commit，並在使用者同意後 push 到 GitHub，確認遠端 repo 出現 `openspec/` 與 `paper/`
+- [x] 5.2 git commit，並在使用者同意後 push 到 GitHub，確認遠端 repo 出現 `openspec/` 與 `paper/`
 
 ## Workflow follow-up
 
