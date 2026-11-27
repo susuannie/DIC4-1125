@@ -43,4 +43,4 @@ openspec validate add-musicmcp-paper --strict # 驗證規格
 ## 注意
 
 - 論文的實驗結果尚未完成，表格中以紅色 `TBD` 標示，沒有任何捏造的數據。
-- 作者區塊為佔位文字，請在 `main.tex` 的 `\author{...}` 中修改。
+- 作者資料在 `main.tex` 的 `\author{...}` 區塊中修改。
