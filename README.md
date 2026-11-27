@@ -2,6 +2,18 @@
 
 IEEE 研討會論文草稿 **"MusicMCP: An LLM-Driven Music Composition Assistant via the Model Context Protocol"**，以 [OpenSpec](https://github.com/Fission-AI/OpenSpec) 進行 spec-driven 規劃，並由 Claude Code 產出 LaTeX。
 
+## 📌 作業繳交文件（OpenSpec）
+
+| 文件 | 檔案 | 內容 |
+|---|---|---|
+| **Goal** | [proposal.md](openspec/changes/archive/2026-11-27-add-musicmcp-paper/proposal.md) | 目標：為什麼寫這篇論文、要產出什麼（OpenSpec 中 goal 即 proposal） |
+| **Design** | [design.md](openspec/changes/archive/2026-11-27-add-musicmcp-paper/design.md) | 設計：架構、工具介面、評估方式等技術決策 |
+| **Tasks** | [tasks.md](openspec/changes/archive/2026-11-27-add-musicmcp-paper/tasks.md) | 任務清單：13 項任務，全部完成 |
+| Specs | [paper-manuscript](openspec/specs/paper-manuscript/spec.md)、[overleaf-export](openspec/specs/overleaf-export/spec.md) | 需求規格（含驗收情境） |
+
+- 論文原始碼：[paper/main.tex](paper/main.tex)、[paper/refs.bib](paper/refs.bib)
+- Overleaf 上傳檔：[dist/musicmcp-overleaf.zip](dist/musicmcp-overleaf.zip)
+
 ## 專案結構
 
 ```
