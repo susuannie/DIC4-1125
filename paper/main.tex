@@ -1,0 +1,382 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usepackage{url}
+
+\lstdefinestyle{json}{
+  basicstyle=\ttfamily\scriptsize,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible,
+  showstringspaces=false
+}
+
+\newcommand{\TBD}{\textcolor{red}{TBD}}
+
+\begin{document}
+
+\title{MusicMCP: An LLM-Driven Music Composition Assistant via the Model Context Protocol}
+
+% ---------------- Author block (replace placeholders) ----------------
+\author{\IEEEauthorblockN{Author Name}
+\IEEEauthorblockA{\textit{Department of XXX} \\
+\textit{University Name}\\
+City, Country \\
+email@example.com}
+}
+
+\maketitle
+
+% =====================================================================
+\begin{abstract}
+Large language models (LLMs) can describe music fluently, yet they struggle to
+produce symbolic music that is rhythmically consistent, harmonically valid, and
+exportable to standard formats. Rather than training a new end-to-end music
+model, we propose \emph{MusicMCP}, a tool-augmented composition assistant that
+connects a general-purpose LLM to deterministic music software through the
+Model Context Protocol (MCP). MusicMCP exposes five tools---melody generation,
+MIDI editing, chord-progression suggestion, music-theory checking, and score
+export to ABC notation or MusicXML---so that the LLM plans and converses while
+the tools guarantee well-formed musical output. We describe the system
+architecture, the tool interface, and an interactive composition loop in which
+the theory checker feeds violations back to the LLM for self-correction. We
+further present an evaluation plan that compares MusicMCP against a tool-free
+LLM baseline using tool-call success rate, theory-violation rate, and a
+listening test. This paper reports work in progress; experimental results are
+left for future work.
+\end{abstract}
+
+\begin{IEEEkeywords}
+large language models, model context protocol, tool use, symbolic music
+generation, computer-assisted composition, MIDI
+\end{IEEEkeywords}
+
+% =====================================================================
+\section{Introduction}
+
+Generative models for music have advanced rapidly, from symbolic models such as
+Music Transformer~\cite{huang2019music} to audio models such as
+Jukebox~\cite{dhariwal2020jukebox}, MusicLM~\cite{agostinelli2023musiclm}, and
+MusicGen~\cite{copet2023simple}. These systems, however, are typically
+single-shot generators: a user provides a prompt and receives a finished
+result, with limited ability to iteratively edit a specific bar, change a
+chord, or export an editable score.
+
+General-purpose LLMs offer the opposite trade-off. They support rich,
+multi-turn dialogue and can reason about music theory in natural language, but
+when asked to write music directly as text they frequently produce invalid
+notation, inconsistent meters, or harmonies that contradict their own
+explanations. Prior work has addressed this by fine-tuning LLMs on music
+data~\cite{yuan2024chatmusician}, which is costly and must be repeated for each
+new model.
+
+Tool use offers a lighter alternative. Work such as
+Toolformer~\cite{schick2023toolformer} and ReAct~\cite{yao2023react} shows that
+LLMs can delegate precise sub-tasks to external tools. The Model Context
+Protocol (MCP)~\cite{anthropic2024mcp,mcpspec} standardizes this pattern: an
+MCP \emph{server} declares tools with JSON-Schema inputs, and any MCP-capable
+LLM host can discover and invoke them. This makes it possible to build music
+tools once and use them from many LLMs.
+
+In this paper we propose MusicMCP, an MCP server that gives LLMs a small set
+of reliable music-composition tools. Our contributions are:
+\begin{itemize}
+  \item A tool-augmented architecture that separates \emph{musical intent}
+  (handled by the LLM) from \emph{musical correctness} (handled by
+  deterministic tools).
+  \item A compact MCP tool interface covering MIDI generation and editing,
+  chord-progression suggestion, theory checking, and score export.
+  \item A check-and-repair composition loop in which theory violations are
+  returned to the LLM as structured feedback.
+  \item An evaluation plan with objective and subjective metrics for comparing
+  tool-augmented and tool-free LLM composition.
+\end{itemize}
+
+The remainder of the paper is organized as follows. Section~\ref{sec:related}
+reviews related work, Section~\ref{sec:design} presents the system design,
+Section~\ref{sec:impl} describes the implementation, Section~\ref{sec:eval}
+outlines the evaluation plan, and Section~\ref{sec:discussion} discusses
+limitations before Section~\ref{sec:conclusion} concludes.
+
+% =====================================================================
+\section{Related Work}\label{sec:related}
+
+\subsection{Neural Music Generation}
+Deep learning approaches to music generation are surveyed by Briot
+\textit{et~al.}~\cite{briot2020deep}. In the symbolic domain,
+MuseGAN~\cite{dong2018musegan} generates multi-track piano rolls with GANs,
+while Music Transformer~\cite{huang2019music} and Pop Music
+Transformer~\cite{huang2020pop} model event sequences with self-attention. In
+the audio domain, Jukebox~\cite{dhariwal2020jukebox},
+MusicLM~\cite{agostinelli2023musiclm}, and MusicGen~\cite{copet2023simple}
+generate waveforms or audio tokens from text or other conditions. These models
+produce high-quality output but are not designed for fine-grained,
+conversational editing.
+
+\subsection{Language Models for Symbolic Music}
+Several works connect natural language to symbolic music.
+MuseCoco~\cite{lu2023musecoco} maps text descriptions to musical attributes
+and then to symbolic music. ChatMusician~\cite{yuan2024chatmusician} continually
+pre-trains an LLM on ABC notation so that it can understand and generate music
+intrinsically. MusicMCP is complementary: instead of changing model weights, it
+equips an unmodified LLM with external tools.
+
+\subsection{Tool-Augmented LLMs and MCP}
+Toolformer~\cite{schick2023toolformer} teaches LLMs to call APIs in a
+self-supervised way, ReAct~\cite{yao2023react} interleaves reasoning traces
+with actions, and Gorilla~\cite{patil2023gorilla} and
+ToolLLM~\cite{qin2024toolllm} scale tool use to large API collections. The
+Model Context Protocol~\cite{anthropic2024mcp,mcpspec} is an open protocol that
+standardizes how applications provide tools, resources, and prompts to LLMs.
+To our knowledge, the use of MCP as an interface between LLMs and symbolic
+music software has received little study.
+
+\subsection{Symbolic Music Formats and Toolkits}
+MusicMCP relies on established representations: MIDI~\cite{midi1996} for
+playback, ABC notation~\cite{abc2011} as a compact text format that LLMs read
+easily, and MusicXML~\cite{good2001musicxml} for exchange with notation
+software. Toolkits such as music21~\cite{cuthbert2010music21} and
+pretty\_midi~\cite{raffel2014pretty} provide the analysis and manipulation
+functions on which our tools are built.
+
+% =====================================================================
+\section{System Design}\label{sec:design}
+
+\subsection{Architecture}
+Fig.~\ref{fig:arch} shows the architecture. A user interacts with an LLM host
+(e.g., a desktop chat client). The host embeds an MCP client that connects to
+the MusicMCP server over the standard MCP transport. The server exposes music
+tools and keeps a per-session \emph{project state}: the current piece stored as
+a symbolic score, together with its key, meter, and tempo. Every tool reads or
+updates this shared state, so the LLM can refer to ``bar 5 of the melody''
+across turns without re-sending the whole piece.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw, rounded corners, align=center, minimum width=2.3cm,
+              minimum height=0.8cm, fill=blue!6},
+  tool/.style={draw, align=center, minimum width=1.6cm, minimum height=0.55cm,
+               fill=orange!12, font=\scriptsize},
+  arr/.style={-{Stealth[length=2mm]}, thick}
+]
+\node[box] (user) {User};
+\node[box, right=0.9cm of user] (host) {LLM Host\\(+ MCP Client)};
+\node[box, below=0.9cm of host] (server) {MusicMCP\\Server};
+\node[box, left=0.9cm of server, fill=green!8] (state) {Project State\\(score, key,\\meter, tempo)};
+
+\node[tool, below=0.9cm of server, xshift=-1.75cm] (t1) {generate\_melody};
+\node[tool, right=0.15cm of t1] (t2) {edit\_midi};
+\node[tool, right=0.15cm of t2] (t3) {suggest\_\\progression};
+\node[tool, below=0.15cm of t1, xshift=0.85cm] (t4) {check\_theory};
+\node[tool, right=0.15cm of t4] (t5) {export\_score};
+\node[draw, dashed, rounded corners, fit=(t1)(t2)(t3)(t4)(t5),
+      inner sep=4pt, label={[font=\scriptsize]below:Music Tool Layer}] (tools) {};
+
+\draw[arr] (user) -- node[above]{prompt} (host);
+\draw[arr] ([xshift=-3mm]host.south) -- node[left, font=\scriptsize]{tool call} ([xshift=-3mm]server.north);
+\draw[arr] ([xshift=3mm]server.north) -- node[right, font=\scriptsize]{JSON result} ([xshift=3mm]host.south);
+\draw[arr, <->] (server) -- (state);
+\draw[arr, <->] (server) -- (tools);
+\end{tikzpicture}
+\caption{Architecture of MusicMCP. The LLM host invokes music tools through
+MCP; tools read and update a shared project state and return structured
+results.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Tool Interface}
+Table~\ref{tab:tools} lists the tools. Each tool is declared with a JSON-Schema
+input specification, as required by MCP, and returns a structured JSON result
+containing a status, a short human-readable summary, and the updated
+fragment in ABC notation so that the LLM can inspect the music textually.
+
+\begin{table}[t]
+\centering
+\caption{MusicMCP Tool Interface}
+\label{tab:tools}
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{1.65cm}
+                >{\raggedright\arraybackslash}p{2.9cm}
+                >{\raggedright\arraybackslash}p{2.9cm}@{}}
+\toprule
+\textbf{Tool} & \textbf{Input} & \textbf{Output} \\
+\midrule
+\texttt{generate\_ melody} & key, meter, bars, contour, rhythm density, optional chord track & new melody track (ABC + MIDI) \\
+\texttt{edit\_midi} & track, bar range, operation (transpose, re-rhythm, replace notes) & edited fragment, diff summary \\
+\texttt{suggest\_ progression} & key, mood/style tag, number of bars & ranked chord progressions with Roman numerals \\
+\texttt{check\_theory} & track(s), rule set (range, voice leading, chord--melody fit) & list of violations with bar and beat \\
+\texttt{export\_score} & format (ABC, MusicXML, MIDI) & file path or inline text \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Listing~\ref{lst:call} shows an example tool call issued by the LLM and the
+corresponding result.
+
+\begin{lstlisting}[style=json, caption={Example \texttt{suggest\_progression} call and result.}, label={lst:call}]
+// tool call (LLM -> server)
+{"name": "suggest_progression",
+ "arguments": {"key": "C major", "mood": "hopeful",
+               "bars": 4}}
+// tool result (server -> LLM)
+{"status": "ok",
+ "progressions": [
+   {"roman": ["I","V","vi","IV"],
+    "chords": ["C","G","Am","F"]},
+   {"roman": ["I","vi","IV","V"],
+    "chords": ["C","Am","F","G"]}]}
+\end{lstlisting}
+
+\subsection{Composition Loop}
+A typical session follows a plan--act--check--repair loop inspired by
+ReAct~\cite{yao2023react}:
+\begin{enumerate}
+  \item \textbf{Plan.} The LLM translates the user's request (e.g., ``a
+  hopeful 8-bar piano melody in C major'') into musical parameters.
+  \item \textbf{Act.} It calls \texttt{suggest\_progression} and then
+  \texttt{generate\_melody} conditioned on the chosen chords.
+  \item \textbf{Check.} It calls \texttt{check\_theory}, which returns
+  structured violations such as notes outside the instrument range or
+  melody notes that clash with the underlying chord on strong beats.
+  \item \textbf{Repair.} For each violation the LLM issues targeted
+  \texttt{edit\_midi} calls, then re-checks until no violations remain or a
+  retry limit is reached.
+  \item \textbf{Deliver.} It calls \texttt{export\_score} and explains the
+  result to the user, who may request further edits.
+\end{enumerate}
+Because correctness checks are deterministic, the loop gives the LLM grounded
+feedback instead of relying on its own, potentially inaccurate, judgment of
+the music.
+
+% =====================================================================
+\section{Implementation}\label{sec:impl}
+
+The planned prototype is implemented in Python on top of the official MCP
+Python SDK~\cite{mcpspec}. Symbolic manipulation, key and chord analysis, and
+MusicXML export use music21~\cite{cuthbert2010music21}; MIDI rendering uses
+pretty\_midi~\cite{raffel2014pretty}. The project state is stored internally as
+a music21 score and serialized to ABC for tool results, because ABC is compact
+and readable by LLMs~\cite{yuan2024chatmusician}.
+
+\texttt{suggest\_progression} draws from a curated table of common progressions
+indexed by mode and mood tag, rather than from a learned model, so that its
+output is always diatonically valid. \texttt{generate\_melody} uses a
+rule-based generator that samples chord tones on strong beats and passing tones
+on weak beats under a user-controllable contour; the generator can later be
+replaced by a learned symbolic model without changing the tool interface.
+\texttt{check\_theory} implements an extensible set of rule checkers.
+
+The tool requirements, the composition loop, and this paper itself were
+planned using a spec-driven workflow (OpenSpec), in which requirements and
+acceptance scenarios are written before implementation. The specification
+files are maintained alongside the source code.
+
+% =====================================================================
+\section{Evaluation Plan}\label{sec:eval}
+
+Because the prototype is under development, we describe the planned
+evaluation; no results are reported yet.
+
+\subsection{Conditions}
+We will compare three conditions using the same underlying LLM:
+(i) \emph{Baseline}: the LLM writes ABC notation directly without tools;
+(ii) \emph{MusicMCP-NoCheck}: tools are available but \texttt{check\_theory}
+is disabled; and (iii) \emph{MusicMCP}: the full system with the
+check--repair loop.
+
+\subsection{Prompts}
+We will construct a set of composition prompts that vary key, meter, length,
+style, and mood, together with follow-up edit requests (e.g., ``make bar 3
+more rhythmic'') to test multi-turn editing.
+
+\subsection{Metrics}
+\begin{itemize}
+  \item \textbf{Validity rate}: fraction of outputs that parse as valid ABC
+  and have the requested number of bars and meter.
+  \item \textbf{Theory-violation rate}: violations per bar as measured by an
+  independent rule checker.
+  \item \textbf{Tool-call success rate}: fraction of tool calls with valid
+  arguments that complete without error.
+  \item \textbf{Edit fidelity}: whether a follow-up edit changes only the
+  requested region.
+  \item \textbf{Subjective quality}: a listening test in which participants
+  rate musicality and prompt adherence on a five-point scale, summarized as a
+  mean opinion score (MOS)~\cite{itu1996p800}.
+\end{itemize}
+
+\subsection{Expected Results}
+Table~\ref{tab:results} shows the planned results table. All values are
+placeholders to be filled in once the experiments are completed.
+
+\begin{table}[t]
+\centering
+\caption{Planned Results (to be completed)}
+\label{tab:results}
+\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Metric} & \textbf{Baseline} & \textbf{NoCheck} & \textbf{MusicMCP} \\
+\midrule
+Validity rate (\%)          & \TBD & \TBD & \TBD \\
+Violations / bar            & \TBD & \TBD & \TBD \\
+Tool-call success (\%)      & --   & \TBD & \TBD \\
+Edit fidelity (\%)          & \TBD & \TBD & \TBD \\
+MOS (1--5)                  & \TBD & \TBD & \TBD \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Discussion and Limitations}\label{sec:discussion}
+
+\textbf{Rule-based tools limit creativity.} Deterministic generators guarantee
+validity but may produce conventional music. The tool interface is designed so
+that learned generators, such as Transformer-based symbolic
+models~\cite{huang2019music,huang2020pop}, can replace the rule-based
+components.
+
+\textbf{Western tonal bias.} The current rule set assumes Western tonal
+harmony and twelve-tone equal temperament; other musical traditions would
+require different representations and checks.
+
+\textbf{Symbolic only.} MusicMCP outputs symbolic music and relies on external
+synthesizers for audio. Integrating text-to-audio models~\cite{copet2023simple}
+as an additional tool is a natural extension.
+
+\textbf{Dependence on the LLM.} Planning quality and the number of repair
+iterations depend on the host LLM's tool-use ability, and repeated tool calls
+add latency.
+
+\textbf{Preliminary status.} This paper presents a design and an evaluation
+plan; claims about effectiveness must await the experiments in
+Section~\ref{sec:eval}.
+
+% =====================================================================
+\section{Conclusion}\label{sec:conclusion}
+
+We presented MusicMCP, a design for an LLM-driven music composition assistant
+that uses the Model Context Protocol to connect a general-purpose LLM with
+deterministic music tools. By separating musical intent from musical
+correctness and closing the loop with a theory checker, MusicMCP aims to make
+LLM-based composition more reliable, editable, and interoperable with standard
+music formats without retraining the LLM. Future work includes completing the
+prototype, running the planned evaluation, adding learned generators and audio
+rendering tools, and supporting non-Western musical systems.
+
+% =====================================================================
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}
